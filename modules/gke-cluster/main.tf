@@ -71,6 +71,16 @@ resource "google_container_cluster" "primary" {
     }
   }
 
+  # Shielded Nodes configuration
+  enable_shielded_nodes = var.enable_shielded_nodes
+
+  node_config {
+    shielded_instance_config {
+      enable_secure_boot          = var.enable_secure_boot
+      enable_integrity_monitoring = var.enable_integrity_monitoring
+    }
+  }
+
   # Resource labels
   resource_labels = var.labels
 }

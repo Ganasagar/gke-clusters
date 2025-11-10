@@ -65,9 +65,26 @@ variable "release_channel" {
   }
 }
 
+# ===================================
+# PRIVATE CLUSTER CONFIGURATION
+# ===================================
+# These settings control whether your GKE cluster is private (enhanced security)
+# or public (easier access but less secure)
+
 # Whether nodes should have external IP addresses
-# true: Nodes are private (no external IPs), use Cloud NAT for internet access - recommended for security
-# false: Nodes have external IPs and can directly access the internet
+# RECOMMENDED: true (private nodes) for production environments
+#
+# true: Nodes are private (no external IPs)
+#       - Worker nodes cannot be accessed directly from the internet
+#       - Nodes use Cloud NAT for outbound internet access (downloading images, etc.)
+#       - More secure as attack surface is reduced
+#       - Requires Cloud NAT to be configured in your network
+#
+# false: Nodes have external IPs
+#        - Nodes can be accessed from the internet (if firewall allows)
+#        - Nodes have direct internet access
+#        - Easier for testing but less secure
+#
 # Default: true (private nodes for enhanced security)
 variable "enable_private_nodes" {
   description = "Enable private nodes (nodes without external IP addresses)"
@@ -75,10 +92,20 @@ variable "enable_private_nodes" {
   default     = true
 }
 
-# Whether the GKE control plane endpoint is accessible from the internet
-# true: Control plane accessible only via internal IPs (requires VPN/interconnect)
-# false: Control plane accessible via external IP (can be restricted with master_authorized_networks)
-# Default: false (external endpoint enabled for easier access, restrict with authorized networks)
+# Whether the GKE control plane (master) endpoint is accessible from the internet
+# RECOMMENDED: false for ease of use, true for maximum security
+#
+# true: Private endpoint (control plane accessible only from internal IPs)
+#       - kubectl commands only work from within your VPC or via VPN/Cloud Interconnect
+#       - Maximum security - no public internet access to cluster API
+#       - Best for production when you have VPN/interconnect setup
+#
+# false: Public endpoint (control plane accessible via external IP)
+#        - kubectl commands work from anywhere (subject to master_authorized_networks)
+#        - Easier for development and CI/CD pipelines
+#        - Still secure when combined with master_authorized_networks
+#
+# Default: false (public endpoint for easier access, secure with authorized networks)
 variable "enable_private_endpoint" {
   description = "Enable private endpoint (master accessible only from internal IPs)"
   type        = bool
@@ -86,22 +113,60 @@ variable "enable_private_endpoint" {
 }
 
 # CIDR block for the GKE control plane (master)
-# This is an internal IP range used for the control plane - must not overlap with other network ranges
-# Requires a /28 CIDR block (16 IP addresses)
+# This is an internal IP range used exclusively for the control plane
+#
+# REQUIREMENTS:
+# - Must be a /28 CIDR block (provides 16 IP addresses)
+# - Must NOT overlap with your VPC network ranges, pod ranges, or service ranges
+# - Must be in the RFC 1918 private IP space
+#
+# COMMON SAFE CHOICES:
+# - "172.16.0.0/28"    (172.16.0.0 - 172.16.0.15)    - Default, good for most cases
+# - "172.16.0.16/28"   (172.16.0.16 - 172.16.0.31)   - If you need multiple clusters
+# - "172.16.0.32/28"   (172.16.0.32 - 172.16.0.47)   - For a third cluster
+# - "10.0.0.0/28"      (10.0.0.0 - 10.0.0.15)        - If 172.16.0.0 conflicts
+# - "192.168.255.240/28" (192.168.255.240 - 192.168.255.255) - Alternative range
+#
 # Default: "172.16.0.0/28"
 variable "master_ipv4_cidr_block" {
-  description = "The IP range in CIDR notation for the GKE master"
+  description = "The IP range in CIDR notation for the GKE master (must be /28)"
   type        = string
   default     = "172.16.0.0/28"
 }
 
 # List of external CIDR blocks that can access the GKE control plane API
-# Used to restrict access to kubectl and other Kubernetes API clients
-# Empty list means no restrictions (not recommended for production)
-# Example: [{ cidr_block = "203.0.113.0/24", display_name = "Office Network" }]
-# Default: [] (no restrictions)
+# This is your allowlist for who can run kubectl commands and access the Kubernetes API
+#
+# IMPORTANT: Empty list means NO restrictions - anyone on the internet can attempt to connect
+# (they still need credentials, but this is not recommended for production)
+#
+# HOW TO USE:
+# 1. Find your public IP: curl ifconfig.me
+# 2. Add it with /32 suffix for single IP: "203.0.113.45/32"
+# 3. Or add your office network range: "203.0.113.0/24"
+#
+# EXAMPLES:
+# Single developer IP:
+#   [{ cidr_block = "203.0.113.45/32", display_name = "John's Home IP" }]
+#
+# Office network:
+#   [{ cidr_block = "203.0.113.0/24", display_name = "Office Network" }]
+#
+# Multiple locations:
+#   [
+#     { cidr_block = "203.0.113.0/24", display_name = "Office Network" },
+#     { cidr_block = "198.51.100.50/32", display_name = "CI/CD Pipeline" },
+#     { cidr_block = "192.0.2.0/24", display_name = "VPN Users" }
+#   ]
+#
+# COMMON CIDR SIZES:
+# /32 = 1 IP address (single machine)
+# /24 = 256 IP addresses (small office network)
+# /16 = 65,536 IP addresses (large corporate network)
+#
+# Default: [] (no restrictions - NOT recommended for production)
 variable "master_authorized_networks" {
-  description = "List of CIDR blocks allowed to access the GKE master"
+  description = "List of CIDR blocks allowed to access the GKE master API"
   type = list(object({
     cidr_block   = string
     display_name = string
@@ -167,4 +232,33 @@ variable "labels" {
   description = "Labels to apply to the cluster"
   type        = map(string)
   default     = {}
+}
+
+# Whether to enable Shielded GKE Nodes on the cluster
+# Shielded GKE Nodes provide strong cryptographic identity for nodes and protect against boot-level malware
+# Default: true (enabled for enhanced security)
+variable "enable_shielded_nodes" {
+  description = "Enable Shielded GKE Nodes feature"
+  type        = bool
+  default     = true
+}
+
+# Whether to enable Secure Boot for Shielded Nodes
+# Secure Boot verifies the digital signature of all boot components to ensure only trusted software runs
+# Requires enable_shielded_nodes to be true
+# Default: true (enabled for enhanced security)
+variable "enable_secure_boot" {
+  description = "Enable Secure Boot for Shielded Nodes"
+  type        = bool
+  default     = true
+}
+
+# Whether to enable Integrity Monitoring for Shielded Nodes
+# Integrity Monitoring monitors the runtime boot integrity of nodes and detects boot-level tampering
+# Requires enable_shielded_nodes to be true
+# Default: true (enabled for enhanced security)
+variable "enable_integrity_monitoring" {
+  description = "Enable Integrity Monitoring for Shielded Nodes"
+  type        = bool
+  default     = true
 }

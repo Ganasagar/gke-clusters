@@ -23,31 +23,113 @@ variable "region" {
   type        = string
 }
 
-# Primary CIDR range for the subnet - used for node IP addresses
-# Example: "10.0.0.0/24" provides 256 IP addresses for GKE nodes
-# Ensure this doesn't overlap with other networks or secondary ranges
+# ===================================
+# NETWORK IP ADDRESSING (CIDR RANGES)
+# ===================================
+# These CIDR ranges define the IP addressing for your GKE cluster
+# CRITICAL: These ranges must NOT overlap with each other or existing networks
+#
+# RECOMMENDED CONFIGURATION FOR BEGINNERS:
+# - subnet_cidr:   "10.0.0.0/24"     (256 IPs for nodes)
+# - pods_cidr:     "10.1.0.0/16"     (65,536 IPs for pods)
+# - services_cidr: "10.2.0.0/16"     (65,536 IPs for services)
+#
+# This provides a clean, non-overlapping setup suitable for most clusters
+
+# Primary CIDR range for the subnet - used for GKE node IP addresses
+# This is where your worker nodes (VMs running containers) get their IPs from
+#
+# SIZING GUIDE:
+# - /24 = 256 IPs (good for clusters with up to ~200 nodes)
+# - /22 = 1,024 IPs (good for clusters with up to ~900 nodes)
+# - /20 = 4,096 IPs (good for large clusters with up to ~3,800 nodes)
+#
+# EXAMPLE CONFIGURATIONS:
+# Small cluster (up to 50 nodes):
+#   "10.0.0.0/24" (provides 256 IPs, 10.0.0.0 - 10.0.0.255)
+#
+# Medium cluster (up to 500 nodes):
+#   "10.0.0.0/22" (provides 1,024 IPs, 10.0.0.0 - 10.0.3.255)
+#
+# Large cluster (up to 2000 nodes):
+#   "10.0.0.0/20" (provides 4,096 IPs, 10.0.0.0 - 10.0.15.255)
+#
+# Multiple clusters in same VPC (use different subnets):
+#   Cluster 1: "10.0.0.0/24"
+#   Cluster 2: "10.0.1.0/24"
+#   Cluster 3: "10.0.2.0/24"
+#
+# MUST NOT overlap with pods_cidr, services_cidr, or master_ipv4_cidr_block
 variable "subnet_cidr" {
-  description = "The CIDR range for the subnet"
+  description = "The CIDR range for the subnet (node IPs)"
   type        = string
 }
 
 # Secondary CIDR range for GKE pod IP addresses
-# GKE assigns pod IPs from this range using alias IPs
-# Needs to be large enough for all pods: nodes × max_pods_per_node
-# Example: "10.1.0.0/16" provides 65,536 IP addresses for pods
-# Must not overlap with subnet_cidr or services_cidr
+# Every container (pod) in your cluster gets an IP from this range
+#
+# SIZING GUIDE:
+# Calculate: (number of nodes) × (max pods per node) = total pod IPs needed
+# Default max pods per node: 110
+#
+# EXAMPLE CALCULATIONS:
+# 10 nodes × 110 pods = 1,100 pod IPs needed → Use /21 (2,048 IPs) or larger
+# 50 nodes × 110 pods = 5,500 pod IPs needed → Use /19 (8,192 IPs) or larger
+# 100 nodes × 110 pods = 11,000 pod IPs needed → Use /18 (16,384 IPs) or larger
+#
+# RECOMMENDED CONFIGURATIONS:
+# Small cluster (10-20 nodes):
+#   "10.1.0.0/16" (provides 65,536 IPs, 10.1.0.0 - 10.1.255.255)
+#   Supports up to ~596 nodes with 110 pods each
+#
+# Medium cluster (50-100 nodes):
+#   "10.1.0.0/16" (provides 65,536 IPs)
+#   Still sufficient for medium workloads
+#
+# Large cluster (200+ nodes):
+#   "10.1.0.0/15" (provides 131,072 IPs, 10.1.0.0 - 10.2.255.255)
+#   Supports up to ~1,192 nodes with 110 pods each
+#
+# Multiple clusters (different ranges):
+#   Cluster 1 pods: "10.1.0.0/16"
+#   Cluster 2 pods: "10.3.0.0/16"
+#   Cluster 3 pods: "10.5.0.0/16"
+#
+# MUST NOT overlap with subnet_cidr or services_cidr
 variable "pods_cidr" {
-  description = "The CIDR range for GKE pods"
+  description = "The CIDR range for GKE pods (container IPs)"
   type        = string
 }
 
 # Secondary CIDR range for GKE service (ClusterIP) addresses
-# GKE assigns service IPs from this range for internal load balancing
-# Typically smaller than pods range (fewer services than pods)
-# Example: "10.2.0.0/16" provides 65,536 IP addresses for services
-# Must not overlap with subnet_cidr or pods_cidr
+# Kubernetes Services get ClusterIP addresses from this range for internal load balancing
+#
+# SIZING GUIDE:
+# Typically you need far fewer service IPs than pod IPs
+# Most clusters have hundreds to thousands of services
+#
+# RECOMMENDED CONFIGURATIONS:
+# Small cluster (up to 1,000 services):
+#   "10.2.0.0/20" (provides 4,096 IPs, 10.2.0.0 - 10.2.15.255)
+#
+# Medium cluster (up to 10,000 services):
+#   "10.2.0.0/16" (provides 65,536 IPs, 10.2.0.0 - 10.2.255.255)
+#   This is a safe default for most clusters
+#
+# Large cluster (up to 50,000 services):
+#   "10.2.0.0/15" (provides 131,072 IPs, 10.2.0.0 - 10.3.255.255)
+#
+# Multiple clusters (different ranges):
+#   Cluster 1 services: "10.2.0.0/16"
+#   Cluster 2 services: "10.4.0.0/16"
+#   Cluster 3 services: "10.6.0.0/16"
+#
+# NOTE: Services are virtual IPs (not real network interfaces)
+# It's better to over-allocate here as it doesn't consume real resources
+#
+# MUST NOT overlap with subnet_cidr or pods_cidr
 variable "services_cidr" {
-  description = "The CIDR range for GKE services"
+  description = "The CIDR range for GKE services (ClusterIP addresses)"
   type        = string
 }
 
